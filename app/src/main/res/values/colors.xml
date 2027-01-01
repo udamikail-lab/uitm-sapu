@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sapu_ink">#131F43</color>
+    <color name="sapu_muted">#66717D</color>
+    <color name="sapu_gold">#FFB81C</color>
+    <color name="sapu_purple">#5E207E</color>
+    <color name="sapu_paper">#F9F8FC</color>
+    <color name="sapu_card">#FFFFFF</color>
+    <color name="sapu_line">#DDE3E6</color>
+    <color name="sapu_success">#2E7D5B</color>
+    <color name="sapu_warning">#A05A00</color>
+</resources>

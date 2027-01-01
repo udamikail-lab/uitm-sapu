@@ -1,0 +1,217 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() { return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email is string && request.auth.token.email.matches('(?i).+@student[.]uitm[.]edu[.]my'); }
+    function me(uid) { return verified() && request.auth.uid == uid; }
+    function participant(job) { return verified() && request.auth.uid in job.participants; }
+    function chatStatus(status) { return status in ['ACCEPTED','EN_ROUTE','ARRIVED_PICKUP','PICKED_UP','ARRIVED_DESTINATION','COMPLETED']; }
+    function chatReadStatus(status) { return chatStatus(status) || status == 'CANCELLED'; }
+    function terminalCloseTime() {
+      return !('closedAt' in request.resource.data) || request.resource.data.closedAt == request.time;
+    }
+    function trackingStatus(status) { return status in ['EN_ROUTE','ARRIVED_PICKUP','PICKED_UP','ARRIVED_DESTINATION']; }
+    function closedRide(id) { return !exists(/databases/$(database)/documents/jobs/$(id)) || get(/databases/$(database)/documents/jobs/$(id)).data.status in ['COMPLETED','CANCELLED']; }
+    function online() {
+      let driver = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return driver.online == true && driver.campus is string && driver.campus.size() > 0
+        && driver.faculty is string && driver.faculty.size() > 0
+        && driver.vehicle is string && driver.vehicle.size() > 0
+        && driver.plate is string && driver.plate.size() > 0
+        && driver.photo is string && driver.photo.size() > 0;
+    }
+    function sameCampus(job) {
+      let driver = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      let ownerCampus = ('ownerCampus' in job && job.ownerCampus is string && job.ownerCampus.size() > 0)
+        ? job.ownerCampus
+        : get(/databases/$(database)/documents/users/$(job.ownerId)).data.campus;
+      return driver.campus is string && driver.campus.size() > 0
+        && ownerCampus is string && ownerCampus.size() > 0
+        && driver.campus == ownerCampus;
+    }
+    function vehicleType() {
+      let driver = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return 'vehicleType' in driver ? driver.vehicleType : 'car';
+    }
+    function requiredVehicle(job) {
+      return 'requiredVehicle' in job ? job.requiredVehicle : 'car';
+    }
+    match /users/{uid} {
+      allow read: if me(uid);
+      allow create, update: if me(uid)
+        && request.resource.data.keys().hasOnly(['name', 'role', 'online', 'campus', 'faculty', 'vehicle', 'plate', 'photo', 'vehicleType'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.role in ['Student', 'Lecturer']
+        && (!('online' in request.resource.data) || request.resource.data.online is bool)
+        && (!('campus' in request.resource.data) || (request.resource.data.campus is string && request.resource.data.campus.size() <= 100))
+        && (!('faculty' in request.resource.data) || (request.resource.data.faculty is string && request.resource.data.faculty.size() <= 100))
+        && (!('vehicleType' in request.resource.data) || request.resource.data.vehicleType in ['car', 'motorcycle'])
+        && (!('vehicle' in request.resource.data) || (request.resource.data.vehicle is string && request.resource.data.vehicle.size() <= 100))
+        && (!('plate' in request.resource.data) || (request.resource.data.plate is string && request.resource.data.plate.size() <= 20))
+        && (!('photo' in request.resource.data) || (request.resource.data.photo is string && request.resource.data.photo.size() <= 260000))
+        && (!('online' in request.resource.data) || request.resource.data.online == false ||
+            (request.resource.data.campus is string && request.resource.data.campus.size() > 0 &&
+             request.resource.data.faculty is string && request.resource.data.faculty.size() > 0 &&
+             request.resource.data.vehicle is string && request.resource.data.vehicle.size() > 0 &&
+             request.resource.data.plate is string && request.resource.data.plate.size() > 0 &&
+             request.resource.data.photo is string && request.resource.data.photo.size() > 0));
+      allow delete: if false;
+      match /devices/{deviceId} {
+        allow read, delete: if me(uid);
+        allow create, update: if me(uid)
+          && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
+          && request.resource.data.token is string && request.resource.data.token.size() <= 4096
+          && request.resource.data.updatedAt == request.time;
+      }
+      match /notifications/{notificationId} {
+        allow read: if me(uid);
+        allow write: if false;
+      }
+    }
+    match /wallets/{uid} {
+      allow read: if me(uid);
+      allow create, update, delete: if false;
+      match /transactions/{transactionId} {
+        allow read: if me(uid);
+        allow create, update, delete: if false;
+      }
+    }
+    match /driverRatings/{uid} {
+      allow read: if verified();
+      allow write: if false;
+    }
+    match /reports/{id} { allow read, write: if false; }
+    match /rideReservations/{uid} {
+      allow read: if me(uid);
+      allow create, update: if me(uid)
+        && request.resource.data.keys().hasOnly(['jobId'])
+        && request.resource.data.jobId is string
+        && (!exists(/databases/$(database)/documents/rideReservations/$(uid)) ||
+          (closedRide(resource.data.jobId) && (!('legacyJobId' in resource.data) || closedRide(resource.data.legacyJobId))))
+        && getAfter(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.ownerId == uid
+        && getAfter(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.type == 'ride'
+        && getAfter(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.status == 'OPEN';
+      allow delete: if false;
+    }
+    match /jobs/{jobId} {
+      allow read: if verified() && (resource.data.status == 'OPEN' || participant(resource.data));
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['type','ownerId','ownerCampus','ownerName','pickup','destination','item','quantity','passengers','fare','status','driverId','participants','createdAt','pickupPoint','destinationPoint','requiredVehicle','scheduledAt','itemCount','itemsTotalSen','paymentMethod','walletHeldSen','walletStatus'])
+        && (!('paymentMethod' in request.resource.data) ||
+            (request.resource.data.paymentMethod == 'WALLET' && request.resource.data.walletHeldSen == 0
+             && request.resource.data.walletStatus == 'PENDING'))
+        && (!('ownerCampus' in request.resource.data) ||
+            (request.resource.data.ownerCampus is string && request.resource.data.ownerCampus.size() > 0
+             && request.resource.data.ownerCampus == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.campus))
+        && ((!('pickupPoint' in request.resource.data) && !('destinationPoint' in request.resource.data)) ||
+            (request.resource.data.pickupPoint is latlng && request.resource.data.destinationPoint is latlng))
+        && (!('scheduledAt' in request.resource.data) || (request.resource.data.type == 'ride' && request.resource.data.scheduledAt is timestamp && request.resource.data.scheduledAt > request.time))
+        && request.resource.data.type in ['ride', 'shopper']
+        && (request.resource.data.type != 'ride' || getAfter(/databases/$(database)/documents/rideReservations/$(request.auth.uid)).data.jobId == jobId)
+        && (!('requiredVehicle' in request.resource.data) ||
+            (request.resource.data.requiredVehicle in ['car', 'motorcycle'] &&
+             (request.resource.data.type == 'shopper' || request.resource.data.requiredVehicle == 'car')))
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerName is string && request.resource.data.ownerName.size() <= 100
+        && request.resource.data.pickup is string && request.resource.data.pickup.size() > 0 && request.resource.data.pickup.size() <= 500
+        && request.resource.data.destination is string && request.resource.data.destination.size() > 0 && request.resource.data.destination.size() <= 500
+        && request.resource.data.item is string && request.resource.data.item.size() <= 2000
+        && request.resource.data.quantity is int && request.resource.data.quantity >= 0 && request.resource.data.quantity <= 1000
+        && request.resource.data.passengers is int && request.resource.data.passengers >= 0 && request.resource.data.passengers <= 4
+        && ((request.resource.data.type == 'ride' && request.resource.data.passengers >= 1 && !('itemCount' in request.resource.data) && !('itemsTotalSen' in request.resource.data))
+          || (request.resource.data.type == 'shopper' && request.resource.data.item.size() > 0 && request.resource.data.quantity >= 1
+              && request.resource.data.itemCount is int && request.resource.data.itemCount >= 1 && request.resource.data.itemCount <= 15
+              && request.resource.data.itemsTotalSen is int && request.resource.data.itemsTotalSen == -1))
+        && request.resource.data.fare is int && request.resource.data.fare > 0 && request.resource.data.fare <= 1000000
+        && request.resource.data.status == 'OPEN' && request.resource.data.driverId == ''
+        && request.resource.data.participants == [request.auth.uid] && request.resource.data.createdAt == request.time;
+      allow update: if verified() && resource.data.status == 'OPEN' && online()
+        && (!('paymentMethod' in resource.data) || resource.data.paymentMethod != 'WALLET')
+        && sameCampus(resource.data)
+        && vehicleType() == requiredVehicle(resource.data)
+        && (vehicleType() != 'motorcycle' || resource.data.type == 'shopper')
+        && resource.data.ownerId != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','driverId','participants','driverName','driverVehicleType'])
+        && (!('driverName' in request.resource.data) || request.resource.data.driverName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name)
+        && (!('driverVehicleType' in request.resource.data) || request.resource.data.driverVehicleType == vehicleType())
+        && request.resource.data.status == 'ACCEPTED' && request.resource.data.driverId == request.auth.uid
+        && request.resource.data.participants == [resource.data.ownerId, request.auth.uid];
+      allow update: if verified() && request.auth.uid == resource.data.driverId
+        && resource.data.type == 'shopper'
+        && (!('paymentMethod' in resource.data) || resource.data.paymentMethod != 'WALLET')
+        && resource.data.status in ['ACCEPTED','EN_ROUTE','ARRIVED_PICKUP','PICKED_UP','ARRIVED_DESTINATION']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['itemsTotalSen'])
+        && request.resource.data.itemsTotalSen is int
+        && request.resource.data.itemsTotalSen >= 0 && request.resource.data.itemsTotalSen <= 10000000;
+      allow update: if verified() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','closedAt'])
+        && (!('paymentMethod' in resource.data) || resource.data.paymentMethod != 'WALLET'
+            || (request.resource.data.status != 'COMPLETED' && request.resource.data.status != 'CANCELLED'))
+        && ((request.auth.uid == resource.data.ownerId && resource.data.status in ['OPEN','ACCEPTED']
+              && request.resource.data.status == 'CANCELLED' && terminalCloseTime())
+          || (request.auth.uid == resource.data.driverId &&
+             (((resource.data.status == 'ACCEPTED' && request.resource.data.status == 'EN_ROUTE')
+               || (resource.data.status == 'EN_ROUTE' && request.resource.data.status == 'ARRIVED_PICKUP')
+               || (resource.data.status == 'ARRIVED_PICKUP' && request.resource.data.status == 'PICKED_UP')
+               || (resource.data.status == 'PICKED_UP' && request.resource.data.status == 'ARRIVED_DESTINATION'))
+                && !('closedAt' in request.resource.data)
+              || (resource.data.status == 'ARRIVED_DESTINATION' && request.resource.data.status == 'COMPLETED'
+                  && terminalCloseTime()))));
+      allow delete: if false;
+      match /proof/{proofId} {
+        function job() { return get(/databases/$(database)/documents/jobs/$(jobId)).data; }
+        allow read: if proofId == 'delivery' && participant(job()) && job().type == 'shopper' && job().status == 'COMPLETED';
+        allow write: if false;
+      }
+      match /items/{itemId} {
+        function job() { return get(/databases/$(database)/documents/jobs/$(jobId)).data; }
+        function jobAfter() { return getAfter(/databases/$(database)/documents/jobs/$(jobId)).data; }
+        function activeAssignedShopperDriver() {
+          return job().type == 'shopper'
+            && request.auth.uid == job().driverId
+            && job().status in ['ACCEPTED','EN_ROUTE','ARRIVED_PICKUP','PICKED_UP','ARRIVED_DESTINATION'];
+        }
+        allow read: if verified() && exists(/databases/$(database)/documents/jobs/$(jobId))
+          && (job().status == 'OPEN' || request.auth.uid in job().participants);
+        allow create: if verified()
+          && !exists(/databases/$(database)/documents/jobs/$(jobId))
+          && jobAfter().type == 'shopper'
+          && jobAfter().ownerId == request.auth.uid
+          && jobAfter().status == 'OPEN'
+          && request.resource.data.keys().hasOnly(['name','quantity','position','purchased'])
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 100
+          && request.resource.data.quantity is int && request.resource.data.quantity >= 1 && request.resource.data.quantity <= 1000
+          && request.resource.data.position is int && request.resource.data.position >= 0
+          && request.resource.data.position < jobAfter().itemCount
+          && (!('purchased' in request.resource.data) || request.resource.data.purchased == false);
+        allow update: if verified() && activeAssignedShopperDriver()
+          && request.resource.data.keys().hasOnly(['name','quantity','position','purchased'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['purchased'])
+          && request.resource.data.purchased is bool;
+        allow delete: if false;
+      }
+      match /tracking/{trackingId} {
+        function job() { return get(/databases/$(database)/documents/jobs/$(jobId)).data; }
+        allow read: if trackingId == 'current' && participant(job()) && trackingStatus(job().status);
+        allow create, update: if trackingId == 'current' && verified() && request.auth.uid == job().driverId
+          && trackingStatus(job().status) && request.resource.data.keys().hasOnly(['point','updatedAt'])
+          && request.resource.data.point is latlng && request.resource.data.updatedAt == request.time;
+        allow delete: if trackingId == 'current' && verified() && request.auth.uid == job().driverId
+          && getAfter(/databases/$(database)/documents/jobs/$(jobId)).data.status == 'COMPLETED';
+      }
+      match /messages/{messageId} {
+        function job() { return get(/databases/$(database)/documents/jobs/$(jobId)).data; }
+        allow read: if participant(job()) && chatReadStatus(job().status);
+        allow create: if participant(job()) && chatStatus(job().status)
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && ((request.resource.data.keys().hasOnly(['senderId','body','createdAt'])
+              && request.resource.data.body is string && request.resource.data.body.size() > 0 && request.resource.data.body.size() <= 2000)
+              || (request.resource.data.keys().hasOnly(['senderId','imagePath','createdAt'])
+              && request.resource.data.imagePath == 'jobs/' + jobId + '/images/' + request.auth.uid + '/' + messageId));
+        allow update: if false;
+        allow delete: if participant(job()) && chatReadStatus(job().status)
+          && resource.data.senderId == request.auth.uid;
+      }
+    }
+  }
+}

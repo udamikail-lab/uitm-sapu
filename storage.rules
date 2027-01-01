@@ -1,0 +1,22 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function participant(jobId, allowedStatuses) {
+      let job = firestore.get(/databases/(default)/documents/jobs/$(jobId));
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email.matches('(?i).+@student[.]uitm[.]edu[.]my')
+        && job.data.status in allowedStatuses && request.auth.uid in job.data.participants;
+    }
+    match /jobs/{jobId}/images/{senderId}/{messageId} {
+      allow read: if participant(jobId, ['ACCEPTED','EN_ROUTE','ARRIVED_PICKUP','PICKED_UP','ARRIVED_DESTINATION','COMPLETED','CANCELLED']);
+      allow create: if resource == null && participant(jobId, ['ACCEPTED','EN_ROUTE','ARRIVED_PICKUP','PICKED_UP','ARRIVED_DESTINATION','COMPLETED']) && request.auth.uid == senderId
+        && messageId.matches('[a-zA-Z0-9_-]+')
+        && request.resource.size > 0 && request.resource.size <= 3 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg';
+      allow update: if false;
+      allow delete: if participant(jobId, ['ACCEPTED','EN_ROUTE','ARRIVED_PICKUP','PICKED_UP','ARRIVED_DESTINATION','COMPLETED','CANCELLED']) && request.auth.uid == senderId
+        && !firestore.exists(/databases/(default)/documents/jobs/$(jobId)/messages/$(messageId));
+    }
+  }
+}
+

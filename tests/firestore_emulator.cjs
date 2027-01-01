@@ -1,0 +1,70 @@
+const path = require('path');
+const lib = path.join(process.env.TEMP, 'sapu-firebase-test', 'node_modules');
+const {initializeTestEnvironment, assertSucceeds, assertFails} = require(path.join(lib, '@firebase/rules-unit-testing'));
+const {doc, getDoc, setDoc, updateDoc, writeBatch, serverTimestamp, GeoPoint} = require(path.join(lib, 'firebase/firestore'));
+const fs = require('fs');
+async function main() {
+  const env = await initializeTestEnvironment({projectId:'demo-uitm-sapu', firestore:{rules:fs.readFileSync('firestore.rules','utf8')}});
+  const auth = uid => env.authenticatedContext(uid, {email:uid+'@student.uitm.edu.my', email_verified:true}).firestore();
+  const owner=auth('customer'), driver=auth('driver'), stranger=auth('stranger');
+  try {
+    await env.withSecurityRulesDisabled(async c => {
+      await setDoc(doc(c.firestore(),'users/driver'),{name:'Driver',role:'Student',online:true,campus:'Tapah',faculty:'Computing',vehicle:'Car',plate:'T1',photo:'photo'});
+      await setDoc(doc(c.firestore(),'users/customer'),{name:'Customer',role:'Student',campus:'Tapah'});
+      await setDoc(doc(c.firestore(),'users/racer'),{name:'Racer',role:'Student',campus:'Tapah'});
+    });
+    const create = (id, campus='Tapah') => {
+      const b=writeBatch(owner);
+      const job={type:'ride',ownerId:'customer',ownerName:'Customer',pickup:'A',destination:'B',item:'',quantity:0,passengers:1,fare:500,status:'OPEN',driverId:'',participants:['customer'],createdAt:serverTimestamp()};
+      if (campus !== null) job.ownerCampus=campus;
+      b.set(doc(owner,'jobs',id),job);
+      b.set(doc(owner,'rideReservations/customer'),{jobId:id}); return b.commit();
+    };
+    await assertFails(create('wrong-campus','Shah Alam'));
+    await assertSucceeds(create('one')); await assertFails(create('two'));
+    await assertSucceeds(updateDoc(doc(driver,'jobs/one'),{status:'ACCEPTED',driverId:'driver',driverName:'Driver',driverVehicleType:'car',participants:['customer','driver']}));
+    await assertFails(updateDoc(doc(owner,'jobs/one'),{status:'EN_ROUTE'}));
+    await assertSucceeds(updateDoc(doc(driver,'jobs/one'),{status:'EN_ROUTE'}));
+    await assertSucceeds(setDoc(doc(driver,'jobs/one/tracking/current'),{point:new GeoPoint(4.2,101.2),updatedAt:serverTimestamp()}));
+    await assertSucceeds(getDoc(doc(owner,'jobs/one/tracking/current')));
+    await assertFails(getDoc(doc(stranger,'jobs/one/tracking/current')));
+    for (const status of ['ARRIVED_PICKUP','PICKED_UP','ARRIVED_DESTINATION']) await assertSucceeds(updateDoc(doc(driver,'jobs/one'),{status}));
+    const complete=writeBatch(driver); complete.update(doc(driver,'jobs/one'),{status:'COMPLETED',closedAt:serverTimestamp()}); complete.delete(doc(driver,'jobs/one/tracking/current')); await assertSucceeds(complete.commit());
+    await assertFails(getDoc(doc(owner,'jobs/one/tracking/current'))); await assertSucceeds(create('two'));
+    await env.withSecurityRulesDisabled(async c => setDoc(doc(c.firestore(),'users/driver'),{name:'Driver',role:'Student',online:true,campus:'Shah Alam',faculty:'Computing',vehicle:'Car',plate:'T1',photo:'photo'}));
+    await assertFails(updateDoc(doc(driver,'jobs/two'),{status:'ACCEPTED',driverId:'driver',driverName:'Driver',driverVehicleType:'car',participants:['customer','driver']}));
+    await env.withSecurityRulesDisabled(async c => setDoc(doc(c.firestore(),'users/driver'),{name:'Driver',role:'Student',online:true,campus:'Tapah',faculty:'Computing',vehicle:'Car',plate:'T1',photo:'photo'}));
+    await assertSucceeds(updateDoc(doc(driver,'jobs/two'),{status:'ACCEPTED',driverId:'driver',driverName:'Driver',driverVehicleType:'car',participants:['customer','driver']}));
+    await assertSucceeds(setDoc(doc(owner,'jobs/two/messages/before-cancel'),{senderId:'customer',body:'Still there?',createdAt:serverTimestamp()}));
+    await assertSucceeds(updateDoc(doc(owner,'jobs/two'),{status:'CANCELLED',closedAt:serverTimestamp()}));
+    await assertSucceeds(getDoc(doc(driver,'jobs/two/messages/before-cancel')));
+    await assertFails(setDoc(doc(driver,'jobs/two/messages/after-cancel'),{senderId:'driver',body:'New message',createdAt:serverTimestamp()}));
+    console.log('Canceled chat remains readable and read-only');
+    await assertSucceeds(create('legacy',null));
+    await assertSucceeds(updateDoc(doc(driver,'jobs/legacy'),{status:'ACCEPTED',driverId:'driver',driverName:'Driver',driverVehicleType:'car',participants:['customer','driver']}));
+    console.log('Legacy job without campus snapshot uses owner profile campus');
+    const shopperBatch=writeBatch(owner), shopperRef=doc(owner,'jobs/shopper');
+    shopperBatch.set(shopperRef,{type:'shopper',ownerId:'customer',ownerCampus:'Tapah',ownerName:'Customer',pickup:'Campus shop',destination:'Hostel',item:'Tea × 2, Bread × 1',quantity:3,itemCount:2,itemsTotalSen:-1,passengers:0,fare:300,status:'OPEN',driverId:'',participants:['customer'],requiredVehicle:'car',createdAt:serverTimestamp()});
+    shopperBatch.set(doc(owner,'jobs/shopper/items/item_0'),{name:'Tea',quantity:2,position:0});
+    shopperBatch.set(doc(owner,'jobs/shopper/items/item_1'),{name:'Bread',quantity:1,position:1});
+    await assertSucceeds(shopperBatch.commit());
+    await assertSucceeds(getDoc(doc(stranger,'jobs/shopper/items/item_0')));
+    await assertSucceeds(updateDoc(doc(driver,'jobs/shopper'),{status:'ACCEPTED',driverId:'driver',driverName:'Driver',driverVehicleType:'car',participants:['customer','driver']}));
+    await assertSucceeds(getDoc(doc(owner,'jobs/shopper/items/item_1')));
+    await assertFails(getDoc(doc(stranger,'jobs/shopper/items/item_1')));
+    await assertSucceeds(updateDoc(doc(driver,'jobs/shopper'),{itemsTotalSen:2460}));
+    await assertFails(updateDoc(doc(owner,'jobs/shopper'),{itemsTotalSen:2460}));
+    await assertFails(updateDoc(doc(driver,'jobs/shopper'),{itemsTotalSen:2470,item:'Changed'}));
+    const shopperTotal=(await getDoc(doc(owner,'jobs/shopper'))).data().itemsTotalSen;
+    if (shopperTotal !== 2460) throw Error('Customer did not see the saved item total');
+    await assertFails(setDoc(doc(owner,'jobs/shopper/items/item_2'),{name:'Extra item',quantity:1,position:2}));
+    console.log('Shopper item list access, driver total pricing and post creation lock passed');
+    const racer=auth('racer');
+    const race=id => { const b=writeBatch(racer); b.set(doc(racer,'jobs',id),{type:'ride',ownerId:'racer',ownerCampus:'Tapah',ownerName:'Racer',pickup:'A',destination:'B',item:'',quantity:0,passengers:1,fare:500,status:'OPEN',driverId:'',participants:['racer'],createdAt:serverTimestamp()}); b.set(doc(racer,'rideReservations/racer'),{jobId:id}); return b.commit(); };
+    const results=await Promise.allSettled([race('race1'),race('race2')]);
+    if (results.filter(x=>x.status==='fulfilled').length !== 1) throw Error('Concurrent reservations must have exactly one winner');
+    console.log('Concurrent ride reservation check passed');
+    console.log('Reservation, lifecycle and tracking emulator checks passed');
+  } finally { await env.cleanup(); }
+}
+main().catch(error => { console.error(error); process.exitCode=1; });
