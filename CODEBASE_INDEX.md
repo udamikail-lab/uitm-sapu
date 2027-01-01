@@ -9,7 +9,7 @@ The detailed Android source catalogue is in `.codex/context/android-app.md`. It 
 | Maps and fare | `app/src/main/java/com/uitmsapu/app/RideMapActivity.java`, `FarePolicy.java`, `map-cloud/index.js` | `saveRide()`, `suggestedFare()` |
 | Driver location | `DriverTrackingService.java`, `LiveTrackingActivity.java` in the Android package | Android service and activity lifecycle methods |
 | Notifications | `SapuMessagingService.java`, `functions/index.js` | `onMessageReceived()`, `notify()`, `messageCreated()` |
-| Wallet and feedback | `functions/index.js`, `functions/accounting.js` | `walletApi`, `changeStatus()`, `saveProof()` |
+| Wallet and feedback | `functions/index.js`, `functions/accounting.js`, `MainActivity.java`, `CloudStore.java` | `walletApi`, `withdraw()`, `showWithdrawDialog()`, `changeStatus()`, `saveProof()` |
 | Campus and faculty choices | `app/src/main/java/com/uitmsapu/app/UiTMCatalog.java`, `tools/build_uitm_catalog.py` | `facultiesFor()` |
 | Firebase authorization | `firestore.rules`, `storage.rules` | Firestore and Storage match blocks |
 | Updates and release | `UpdateGate.java`, `publish-update.ps1`, `publish-test-apk.py` | `check()`, release scripts |

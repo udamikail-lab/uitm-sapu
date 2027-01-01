@@ -44,11 +44,25 @@ function fixture(initial) {
       : name === '@google-cloud/functions-framework' ? {http() {}, cloudEvent() {}} : localRequire(name)
   };
   const source = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
-  vm.runInNewContext(source + '\n;globalThis.hooks = {jobFeedback, saveProof, changeStatus};', context);
+  vm.runInNewContext(source + '\n;globalThis.hooks = {jobFeedback, saveProof, changeStatus, withdraw};', context);
   return {docs, ...context.hooks};
 }
 
 const shopper = {ownerId: 'customer', driverId: 'driver', type: 'shopper', status: 'COMPLETED'};
+
+test('withdraw deducts only the selected balance and records activity', async () => {
+  const f = fixture({'wallets/u': {balanceSen: 800, earningsSen: 1000, heldSen: 200}});
+  await f.withdraw('u', {amountSen: 300, source: 'EARNINGS'});
+  assert.equal(f.docs.get('wallets/u').earningsSen, 700);
+  assert.equal(f.docs.get('wallets/u').balanceSen, 800);
+  assert.equal(f.docs.get('wallets/u').heldSen, 200);
+  const record = [...f.docs.entries()].find(([key]) => key.startsWith('wallets/u/transactions/'))[1];
+  assert.equal(record.type, 'WITHDRAW'); assert.equal(record.amountSen, 300); assert.equal(record.source, 'EARNINGS');
+  await assert.rejects(f.withdraw('u', {amountSen: 701, source: 'EARNINGS'}), e => e.httpStatus === 400);
+  await assert.rejects(f.withdraw('u', {amountSen: 100, source: 'heldSen'}), e => e.httpStatus === 400);
+  await assert.rejects(f.withdraw('u', {amountSen: 100.5, source: 'CUSTOMER'}), e => e.httpStatus === 400);
+  assert.equal(f.docs.get('wallets/u').earningsSen, 700);
+});
 
 test('customer can rate once and aggregate is kept for the driver', async () => {
   const f = fixture({'jobs/j': shopper});

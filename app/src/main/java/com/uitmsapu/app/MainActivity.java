@@ -438,6 +438,7 @@ public final class MainActivity extends Activity {
             earnings.setText("Driver / PS earnings · " + money(earned == null ? 0 : (int) Math.min(Integer.MAX_VALUE, earned)));
         });
         Button topUp = primary("Top up wallet"); topUp.setOnClickListener(v -> showTopUpDialog()); content.addView(topUp);
+        Button withdraw = secondary("Withdraw"); withdraw.setOnClickListener(v -> showWithdrawDialog()); content.addView(withdraw);
         addSpacer(content, 8);
         content.addView(heading("Recent activity"));
         LinearLayout entries = new LinearLayout(this); entries.setOrientation(LinearLayout.VERTICAL); content.addView(entries);
@@ -456,13 +457,44 @@ public final class MainActivity extends Activity {
                 else if ("REFUND".equals(type)) label = "Canceled job refund";
                 else if ("RELEASE".equals(type)) label = "Payment released";
                 else if ("EARN".equals(type)) label = "Job earnings";
+                else if ("WITHDRAW".equals(type)) label = "Withdrawal · " + ("EARNINGS".equals(item.getString("source")) ? "Driver / PS earnings" : "Customer balance");
                 else label = "Wallet activity";
                 if ("TOP_UP".equals(type) || "REFUND".equals(type) || "EARN".equals(type)) label += "  +" + money((int) Math.min(Integer.MAX_VALUE, amount));
+                else if ("WITHDRAW".equals(type)) label += "  −" + money((int) Math.min(Integer.MAX_VALUE, amount));
                 else label += "  " + money((int) Math.min(Integer.MAX_VALUE, amount));
                 LinearLayout row = card(); row.addView(body(label)); entries.addView(row);
             }
         });
         setContent(content, true);
+    }
+
+    private void showWithdrawDialog() {
+        LinearLayout form = new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(12), dp(20), 0);
+        form.addView(body("Select the balance to deduct. No money is transferred to a bank account."));
+        Spinner source = spinner(new String[]{"Customer balance", "Driver / PS earnings"});
+        source.setSelection(driverMode ? 1 : 0); form.addView(source);
+        EditText amount = input("Amount (RM 1.00–5,000.00)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        form.addView(amount);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Withdraw").setView(form).setPositiveButton("Continue", null).setNegativeButton("Cancel", null).create();
+        dialog.setOnShowListener(unused -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            final int cents;
+            try {
+                BigDecimal value = new BigDecimal(amount.getText().toString().trim()).movePointRight(2);
+                cents = value.setScale(0, RoundingMode.UNNECESSARY).intValueExact();
+                if (cents < 100 || cents > 500000) throw new ArithmeticException();
+            } catch (Exception error) { amount.setError("Enter RM1.00 to RM5,000.00 with at most two decimal places."); return; }
+            String chosen = source.getSelectedItemPosition() == 1 ? "EARNINGS" : "CUSTOMER";
+            new android.app.AlertDialog.Builder(this).setTitle("Confirm withdrawal")
+                    .setMessage("Deduct " + money(cents) + " from " + source.getSelectedItem() + "? No real money will be transferred.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Withdraw", (confirm, which) -> {
+                        dialog.dismiss();
+                        cloud.withdraw(cents, chosen).addOnSuccessListener(done -> toast("Withdrawal recorded."))
+                                .addOnFailureListener(error -> toast(operationError(error, "Could not withdraw. Try again.")));
+                    }).show();
+        }));
+        dialog.show();
     }
 
     private void showTopUpDialog() {

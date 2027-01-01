@@ -13,14 +13,14 @@ The application was developed for a UiTM CSC557 group project. The Android app i
 - Driver progress updates, active-job location sharing and customer tracking.
 - Google Maps location selection, route estimates and suggested driver fees.
 - Job conversations with text and photos, driver ratings, reports and shopper delivery proof.
-- Separate customer wallet and driver earnings views, an in-app notification list and Firebase push notifications.
+- Separate customer wallet and driver earnings views, simulated top-ups and withdrawals, an in-app notification list and Firebase push notifications.
 - An update screen controlled by Firebase Remote Config.
 
 ## How it works
 
 The Android client uses Firebase Authentication for accounts and Cloud Firestore for shared data. Firebase Storage is used for chat photos, and Firebase Cloud Messaging is used for push notifications. Cloud Functions handle wallet operations, send notifications and proxy map requests to Google Maps services. Firestore and Storage rules define client access.
 
-Wallet top-ups are simulated. The application does not process real payments. Student eligibility is based on email-domain verification and is not connected to UiTM single sign-on. Firebase and Google Maps configuration, billing, API restrictions, security rules and service deployment require separate setup. Background push delivery depends on device settings and notification permissions.
+Wallet top-ups and withdrawals are simulated. Withdrawals deduct app balance and create an activity record without transferring money. The application does not process real payments. Student eligibility is based on email-domain verification and is not connected to UiTM single sign-on. Firebase and Google Maps configuration, billing, API restrictions, security rules and service deployment require separate setup. Background push delivery depends on device settings and notification permissions.
 
 ## Project structure
 

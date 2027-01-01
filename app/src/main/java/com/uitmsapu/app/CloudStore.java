@@ -155,6 +155,12 @@ public final class CloudStore {
         return walletApi(body);
     }
 
+    public Task<Void> withdraw(int amountSen, String source) {
+        Map<String,Object> body = new HashMap<>();
+        body.put("action", "withdraw"); body.put("amountSen", amountSen); body.put("source", source);
+        return walletApi(body);
+    }
+
     public Task<Void> feedback(String action, String jobId, Object value) {
         Map<String,Object> body = new HashMap<>();
         body.put("action", action); body.put("jobId", jobId);

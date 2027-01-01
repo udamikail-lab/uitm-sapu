@@ -163,6 +163,23 @@ async function topUp(uid, body) {
   return {approved: true};
 }
 
+async function withdraw(uid, body) {
+  const {amountSen, source} = body;
+  if (!integerAmount(amountSen, 100, 500000) || !['CUSTOMER', 'EARNINGS'].includes(source))
+    fail(400, 'Choose a balance and enter an amount from RM1.00 to RM5,000.00.');
+  const field = source === 'EARNINGS' ? 'earningsSen' : 'balanceSen';
+  const walletRef = db.collection('wallets').doc(uid);
+  const entryRef = walletRef.collection('transactions').doc();
+  await db.runTransaction(async tx => {
+    const wallet = await tx.get(walletRef);
+    const balance = centsFrom(wallet, field);
+    if (amountSen > balance) fail(400, 'Insufficient balance for this withdrawal.');
+    tx.set(walletRef, {[field]: balance - amountSen, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+    tx.set(entryRef, transactionRecord('WITHDRAW', amountSen, uid, {source, jobId: ''}));
+  });
+  return {approved: true};
+}
+
 async function acceptJob(uid, body) {
   if (typeof body.jobId !== 'string' || !body.jobId) fail(400, 'Job is missing.');
   const jobRef = db.collection('jobs').doc(body.jobId);
@@ -362,6 +379,7 @@ functions.http('walletApi', async (req, res) => {
     const body = typeof req.body === 'object' && req.body ? req.body : {};
     let result;
     if (body.action === 'topup') result = await topUp(uid, body);
+    else if (body.action === 'withdraw') result = await withdraw(uid, body);
     else if (body.action === 'accept') result = await acceptJob(uid, body);
     else if (body.action === 'shopper-total') result = await setShopperTotal(uid, body);
     else if (body.action === 'status') result = await changeStatus(uid, body);

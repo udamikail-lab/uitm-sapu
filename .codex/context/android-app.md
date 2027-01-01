@@ -1,5 +1,8 @@
 # Native Android Source Catalogue
 
+### Simulated withdrawals
+`MainActivity.showWallet()` opens `showWithdrawDialog()` and renders `WITHDRAW` ledger entries. The dialog selects customer balance or driver earnings, validates RM1–RM5,000, and explicitly states no bank transfer occurs. `CloudStore.withdraw(amountSen, source)` calls the authenticated wallet API. `functions/index.js withdraw()` validates the amount/source, checks the selected balance, and atomically deducts it and writes a `WITHDRAW` transaction. Held funds are unaffected. `functions/feedback.test.js` covers selected balance, held-fund isolation, invalid input and insufficient balance. Source of truth is `wallets/{uid}` and its `transactions` subcollection.
+
 ### Shared customer and driver header
 `MainActivity.mainHeader()` builds the shared UiTM Sapu brand, accessible notification icon and Profile button for `showHome()` and `showJobs()`. The notification icon resource is `app/src/main/res/drawable/ic_notifications.xml`. Taps call `showNotifications()` and `showProfile()`. The driver and customer content below the header remains role-specific.
 
