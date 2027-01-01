@@ -1,5 +1,8 @@
 # Native Android Source Catalogue
 
+### Role-specific message presentation
+`showMessages()` captures the current role for filtering and shows a matching driver or customer title, banner and empty state. `messageCard()` labels the current user's side of the job. `showConversation()` determines the role from the job owner rather than the selected menu, using navy for driver and purple for customer, with the other participant's role stated under their name. Message storage and authorization are unchanged. Validate both roles and notification entry on an Android device.
+
 ### Simulated withdrawals
 `MainActivity.showWallet()` opens `showWithdrawDialog()` and renders `WITHDRAW` ledger entries. The dialog selects customer balance or driver earnings, validates RM1–RM5,000, and explicitly states no bank transfer occurs. `CloudStore.withdraw(amountSen, source)` calls the authenticated wallet API. `functions/index.js withdraw()` validates the amount/source, checks the selected balance, and atomically deducts it and writes a `WITHDRAW` transaction. Held funds are unaffected. `functions/feedback.test.js` covers selected balance, held-fund isolation, invalid input and insufficient balance. Source of truth is `wallets/{uid}` and its `transactions` subcollection.
 

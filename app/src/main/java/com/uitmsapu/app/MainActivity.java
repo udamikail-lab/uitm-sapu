@@ -1205,8 +1205,16 @@ public final class MainActivity extends Activity {
 
     private void showMessages() {
         clearListener();
+        final boolean messagesForDriver = driverMode;
         LinearLayout content = baseScreen();
-        addTopBar(content, "Messages", "Your ride and shopper conversations");
+        addTopBar(content, messagesForDriver ? "Driver messages" : "Customer messages",
+                messagesForDriver ? "Conversations with your customers" : "Conversations with your drivers and shoppers",
+                messagesForDriver ? this::showJobs : this::showHome,
+                messagesForDriver ? "Back to driver jobs" : "Back to customer home");
+        LinearLayout modeBanner = surface(messagesForDriver ? INK : PURPLE, 0, 14);
+        modeBanner.addView(textStyled(messagesForDriver ? "DRIVER MODE" : "CUSTOMER MODE", 12, Color.WHITE, true));
+        modeBanner.addView(textStyled(messagesForDriver ? "Chats for jobs you accepted" : "Chats for bookings you made", 14, Color.WHITE, false));
+        content.addView(modeBanner); addSpacer(content, 12);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL); content.addView(list);
         setContent(content, true, false);
@@ -1218,11 +1226,11 @@ public final class MainActivity extends Activity {
             java.util.ArrayList<MessageMenuEntry> entries = new java.util.ArrayList<>();
             if (snapshot != null) for (com.google.firebase.firestore.DocumentSnapshot item : snapshot.getDocuments()) {
                 String uid = com.google.firebase.auth.FirebaseAuth.getInstance().getUid();
-                String participant = item.getString(driverMode ? "driverId" : "ownerId");
+                String participant = item.getString(messagesForDriver ? "driverId" : "ownerId");
                 if (uid != null && uid.equals(participant) && isVisibleInMessageMenu(item)) entries.add(new MessageMenuEntry(item));
             }
             if (entries.isEmpty()) {
-                list.addView(emptyState("No conversations yet", "A conversation appears after a driver accepts your request."));
+                list.addView(emptyState("No conversations yet", messagesForDriver ? "Chats appear after you accept a job." : "Chats appear after a driver accepts your request."));
                 return;
             }
             final int[] awaitingInitialSnapshots = {entries.size()};
@@ -1261,7 +1269,7 @@ public final class MainActivity extends Activity {
         entries.sort((first, second) -> Long.compare(second.latestActivityMillis, first.latestActivityMillis));
         list.removeAllViews();
         if (entries.isEmpty()) {
-            list.addView(emptyState("No conversations yet", "A conversation appears after a driver accepts your request."));
+            list.addView(emptyState("No conversations yet", driverMode ? "Chats appear after you accept a job." : "Chats appear after a driver accepts your request."));
         } else {
             for (MessageMenuEntry entry : entries) list.addView(messageCard(entry.job));
         }
@@ -1298,7 +1306,7 @@ public final class MainActivity extends Activity {
         String otherName = item.getString(customer ? "driverName" : "ownerName");
         if (otherName == null || otherName.trim().isEmpty()) otherName = customer ? "Driver" : "Customer";
         TextView personName = textStyled(otherName, 17, INK, true); conversation.addView(personName);
-        conversation.addView(label(ride ? "RIDE" : "PERSONAL SHOPPER"));
+        conversation.addView(label((customer ? "YOUR BOOKING · " : "ACCEPTED JOB · ") + (ride ? "RIDE" : "PERSONAL SHOPPER")));
         TextView summary = textStyled(jobSummary(item), 14, INK, false);
         summary.setPadding(0, dp(6), 0, dp(4)); conversation.addView(summary);
         conversation.setOnClickListener(v -> showConversation(item));
@@ -1316,8 +1324,11 @@ public final class MainActivity extends Activity {
     private void showConversation(com.google.firebase.firestore.DocumentSnapshot item, String returnLabel, Runnable returnAction) {
         clearListener();
         boolean ride = "ride".equals(item.getString("type"));
+        String currentUid = com.google.firebase.auth.FirebaseAuth.getInstance().getUid();
+        boolean customerConversation = currentUid != null && currentUid.equals(item.getString("ownerId"));
+        int chatColor = customerConversation ? PURPLE : INK;
         activeChatJob = item.getId();
-        getWindow().setStatusBarColor(PURPLE);
+        getWindow().setStatusBarColor(chatColor);
         getWindow().getDecorView().setSystemUiVisibility(0);
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
@@ -1326,7 +1337,7 @@ public final class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(20), dp(8), dp(20), dp(12));
-        header.setBackgroundColor(PURPLE);
+        header.setBackgroundColor(chatColor);
         applyTopSystemInset(header, dp(20), dp(8), dp(20), dp(12));
         TextView back = textStyled("<  " + returnLabel, 15, Color.WHITE, false);
         back.setMinHeight(dp(56)); back.setMinWidth(dp(112)); back.setPadding(dp(10), 0, dp(12), 0);
@@ -1349,6 +1360,7 @@ public final class MainActivity extends Activity {
         String initialName = item.getString(customer ? "driverName" : "ownerName");
         if (initialName == null || initialName.trim().isEmpty()) initialName = customer ? "Driver" : "Customer";
         TextView title = textStyled(initialName, 20, Color.WHITE, true); titleGroup.addView(title);
+        titleGroup.addView(textStyled(customer ? "Your driver / shopper" : "Your customer", 12, Color.WHITE, false));
         personRow.addView(titleGroup, new LinearLayout.LayoutParams(0, -2, 1)); header.addView(personRow);
         final org.json.JSONObject[] otherProfile = {null};
         java.util.function.Consumer<org.json.JSONObject> renderProfile = profile -> {
@@ -1438,8 +1450,8 @@ public final class MainActivity extends Activity {
                 bubble.setOrientation(LinearLayout.VERTICAL);
                 bubble.setPadding(dp(14), dp(10), dp(14), dp(10));
                 GradientDrawable background = new GradientDrawable();
-                background.setColor(mine ? PURPLE : Color.WHITE);
-                background.setStroke(dp(1), mine ? PURPLE : LINE); background.setCornerRadius(0);
+                background.setColor(mine ? chatColor : Color.WHITE);
+                background.setStroke(dp(1), mine ? chatColor : LINE); background.setCornerRadius(0);
                 bubble.setBackground(background);
                 String otherRole = senderUid != null && senderUid.equals(item.getString("ownerId")) ? "DRIVER" : "CUSTOMER";
                 TextView sender = textStyled(mine ? "YOU" : otherRole, 10,
