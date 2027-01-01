@@ -474,8 +474,28 @@ public final class MainActivity extends Activity {
         form.addView(body("Select the balance to deduct. No money is transferred to a bank account."));
         Spinner source = spinner(new String[]{"Customer balance", "Driver / PS earnings"});
         source.setSelection(driverMode ? 1 : 0); form.addView(source);
-        EditText amount = input("Amount (RM 1.00–5,000.00)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        form.addView(label("AMOUNT"));
+        EditText amount = input("RM 0.00", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         form.addView(amount);
+        TextView balance = body("Available balance: loading..."); form.addView(balance);
+        Button withdrawAll = secondary("Withdraw all"); withdrawAll.setEnabled(false); form.addView(withdrawAll);
+        final long[] balances = {-1, -1};
+        Runnable updateBalance = () -> {
+            long selected = balances[source.getSelectedItemPosition()];
+            balance.setText(selected < 0 ? "Available balance unavailable" : "Available balance: " + money((int) Math.min(Integer.MAX_VALUE, selected)));
+            withdrawAll.setEnabled(selected > 0 && selected <= Integer.MAX_VALUE);
+        };
+        source.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                amount.setText(""); updateBalance.run();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
+        withdrawAll.setOnClickListener(v -> {
+            long selected = balances[source.getSelectedItemPosition()];
+            if (selected > 0 && selected <= Integer.MAX_VALUE)
+                amount.setText(BigDecimal.valueOf(selected, 2).toPlainString());
+        });
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("Withdraw").setView(form).setPositiveButton("Continue", null).setNegativeButton("Cancel", null).create();
         dialog.setOnShowListener(unused -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -483,8 +503,11 @@ public final class MainActivity extends Activity {
             try {
                 BigDecimal value = new BigDecimal(amount.getText().toString().trim()).movePointRight(2);
                 cents = value.setScale(0, RoundingMode.UNNECESSARY).intValueExact();
-                if (cents < 100 || cents > 500000) throw new ArithmeticException();
-            } catch (Exception error) { amount.setError("Enter RM1.00 to RM5,000.00 with at most two decimal places."); return; }
+                if (cents < 1) throw new ArithmeticException();
+            } catch (Exception error) { amount.setError("Enter a valid amount with at most two decimal places."); return; }
+            long available = balances[source.getSelectedItemPosition()];
+            if (available < 0) { toast("Balance unavailable. Try again."); return; }
+            if (cents > available) { amount.setError("Amount exceeds available balance."); return; }
             String chosen = source.getSelectedItemPosition() == 1 ? "EARNINGS" : "CUSTOMER";
             new android.app.AlertDialog.Builder(this).setTitle("Confirm withdrawal")
                     .setMessage("Deduct " + money(cents) + " from " + source.getSelectedItem() + "? No real money will be transferred.")
@@ -494,6 +517,17 @@ public final class MainActivity extends Activity {
                                 .addOnFailureListener(error -> toast(operationError(error, "Could not withdraw. Try again.")));
                     }).show();
         }));
+        com.google.firebase.firestore.ListenerRegistration balanceListener = cloud.listenWallet((snapshot, error) -> {
+            if (error != null) { balances[0] = balances[1] = -1; }
+            else {
+                Long customer = snapshot == null ? null : snapshot.getLong("balanceSen");
+                Long earnings = snapshot == null ? null : snapshot.getLong("earningsSen");
+                balances[0] = customer == null ? 0 : Math.max(0, customer);
+                balances[1] = earnings == null ? 0 : Math.max(0, earnings);
+            }
+            updateBalance.run();
+        });
+        dialog.setOnDismissListener(unused -> balanceListener.remove());
         dialog.show();
     }
 

@@ -64,6 +64,15 @@ test('withdraw deducts only the selected balance and records activity', async ()
   assert.equal(f.docs.get('wallets/u').earningsSen, 700);
 });
 
+test('withdraw accepts all available funds above the former limit and small balances', async () => {
+  const f = fixture({'wallets/u': {balanceSen: 500001, earningsSen: 1, heldSen: 300}});
+  await f.withdraw('u', {amountSen: 500001, source: 'CUSTOMER'});
+  await f.withdraw('u', {amountSen: 1, source: 'EARNINGS'});
+  assert.equal(f.docs.get('wallets/u').balanceSen, 0);
+  assert.equal(f.docs.get('wallets/u').earningsSen, 0);
+  assert.equal(f.docs.get('wallets/u').heldSen, 300);
+});
+
 test('customer can rate once and aggregate is kept for the driver', async () => {
   const f = fixture({'jobs/j': shopper});
   await f.jobFeedback('customer', {action: 'rate', jobId: 'j', stars: 4});

@@ -165,8 +165,8 @@ async function topUp(uid, body) {
 
 async function withdraw(uid, body) {
   const {amountSen, source} = body;
-  if (!integerAmount(amountSen, 100, 500000) || !['CUSTOMER', 'EARNINGS'].includes(source))
-    fail(400, 'Choose a balance and enter an amount from RM1.00 to RM5,000.00.');
+  if (!integerAmount(amountSen, 1, 2147483647) || !['CUSTOMER', 'EARNINGS'].includes(source))
+    fail(400, 'Choose a balance and enter a valid withdrawal amount.');
   const field = source === 'EARNINGS' ? 'earningsSen' : 'balanceSen';
   const walletRef = db.collection('wallets').doc(uid);
   const entryRef = walletRef.collection('transactions').doc();
