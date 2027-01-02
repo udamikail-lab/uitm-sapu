@@ -1,5 +1,8 @@
 # Native Android Source Catalogue
 
+### Booking and shopper presentation
+`MainActivity.serviceTile()` shows a car or cart icon, and the home history button says Booking history. `cloudWorkCard()` shows the other participant, separate fee and shopper item total, and a customer-only profile action for assigned non-cancelled jobs. `loadChatProfile(jobId, requireChat, callback)` reuses the authenticated profile endpoint for booking/profile and rating dialogs. `showRating(job)` shows the driver photo and a selectable `RatingBar` with explicit submission. Completed shopper jobs expose separate proof-view and proof-submit actions. `chooseDeliveryProof()` selects a local preview, `submitProof()` sends it through `uploadDeliveryProof()`, and `showDeliveryProof()` displays saved or pending photos. Storage and server-side authorization are unchanged.
+
 ### Role-specific message presentation
 `showMessages()` captures the current role for filtering and shows a matching driver or customer title, banner and empty state. `messageCard()` labels the current user's side of the job. `showConversation()` determines the role from the job owner rather than the selected menu, using navy for driver and purple for customer, with the other participant's role stated under their name. Message storage and authorization are unchanged. Validate both roles and notification entry on an Android device.
 

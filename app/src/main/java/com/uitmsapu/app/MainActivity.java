@@ -49,6 +49,8 @@ public final class MainActivity extends Activity {
     private String profilePhoto = "";
     private String activeChatJob;
     private String pendingProofJob;
+    private android.net.Uri pendingProofPhoto;
+    private String pendingProofPhotoJob;
     private String visibleProofJob;
     private Runnable proofReturn;
     private android.graphics.Bitmap pendingChatPhoto;
@@ -149,6 +151,7 @@ public final class MainActivity extends Activity {
         pendingTrackingJob = null;
         pendingTrackingResume = false;
         pendingProofJob = null;
+        pendingProofPhoto = null; pendingProofPhotoJob = null;
         pendingCampus = pendingFaculty = pendingVehicle = pendingPlate = pendingVehicleType = null;
         stopService(new Intent(this, DriverTrackingService.class));
     }
@@ -346,7 +349,7 @@ public final class MainActivity extends Activity {
         rideParams.setMargins(0, 0, dp(8), 0);
         services.addView(ride, rideParams);
         services.addView(shop, new LinearLayout.LayoutParams(0, -1, 1));
-        content.addView(services, new LinearLayout.LayoutParams(-1, dp(110)));
+        content.addView(services, new LinearLayout.LayoutParams(-1, dp(154)));
         addSpacer(content, 14);
 
         LinearLayout bookingHeader = new LinearLayout(this);
@@ -354,7 +357,7 @@ public final class MainActivity extends Activity {
         TextView activeHeading = heading("Active booking");
         activeHeading.setTextSize(19);
         bookingHeader.addView(activeHeading, new LinearLayout.LayoutParams(0, -2, 1));
-        Button myBooking = secondary("My Booking");
+        Button myBooking = secondary("Booking history");
         myBooking.setContentDescription("Open active, canceled and completed bookings");
         myBooking.setOnClickListener(v -> showMyBookings());
         bookingHeader.addView(myBooking, new LinearLayout.LayoutParams(-2, dp(48)));
@@ -700,6 +703,11 @@ public final class MainActivity extends Activity {
         LinearLayout tile = surface(Color.WHITE, 0, 14);
         tile.setFocusable(true); tile.setClickable(true);
         tile.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource("Book a ride".equals(title) ? R.drawable.ic_sapu_car : R.drawable.ic_shopping_cart);
+        icon.setColorFilter(PURPLE); icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        addSpacer(tile, 8);
         TextView name = textStyled(title, 16, INK, true);
         name.setMaxLines(2); tile.addView(name);
         TextView detail = textStyled(description, 12, MUTED, false);
@@ -716,8 +724,11 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == 107) {
             String jobId = pendingProofJob; pendingProofJob = null;
-            if (resultCode == RESULT_OK && jobId != null && data != null && data.getData() != null)
-                uploadDeliveryProof(jobId, data.getData());
+            if (resultCode == RESULT_OK && jobId != null && data != null && data.getData() != null) {
+                pendingProofPhoto = data.getData();
+                pendingProofPhotoJob = jobId;
+                if (jobId.equals(visibleProofJob) && proofReturn != null) showDeliveryProof(jobId, true, proofReturn);
+            }
             return;
         }
         if (requestCode == 106) {
@@ -1638,6 +1649,10 @@ public final class MainActivity extends Activity {
     }
 
     private void loadChatProfile(String jobId, java.util.function.Consumer<org.json.JSONObject> done) {
+        loadChatProfile(jobId, true, done);
+    }
+
+    private void loadChatProfile(String jobId, boolean requireChat, java.util.function.Consumer<org.json.JSONObject> done) {
         chatWorker.execute(() -> {
             java.net.HttpURLConnection connection = null;
             try {
@@ -1653,7 +1668,7 @@ public final class MainActivity extends Activity {
                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                 try (java.io.InputStream in = connection.getInputStream()) { byte[] b = new byte[8192]; int n; while ((n = in.read(b)) != -1) { out.write(b, 0, n); if (out.size() > 300000) throw new java.io.IOException("Profile too large"); } }
                 org.json.JSONObject result = new org.json.JSONObject(out.toString("UTF-8"));
-                runOnUiThread(() -> { if (!isFinishing() && !isDestroyed() && jobId.equals(activeChatJob)) done.accept(result); });
+                runOnUiThread(() -> { if (!isFinishing() && !isDestroyed() && (!requireChat || jobId.equals(activeChatJob))) done.accept(result); });
             } catch (Exception ignored) {} finally { if (connection != null) connection.disconnect(); }
         });
     }
@@ -1845,12 +1860,17 @@ public final class MainActivity extends Activity {
         if (scheduledAt != null) box.addView(body("Scheduled: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(scheduledAt.toDate())));
         Long fare = job.getLong("fare");
         String state = job.getString("status");
-        box.addView(body(job.getString("ownerName") + " · " + (ride ? "" : "Driver fee ")
-                + money(fare == null ? 0 : fare.intValue()) + " · " + state));
+        String person = ownerJob ? job.getString("driverName") : job.getString("ownerName");
+        if (person == null || person.trim().isEmpty()) person = ownerJob ? "Waiting for driver" : "Customer";
+        box.addView(body((ownerJob ? "Driver / shopper: " : "Customer: ") + person));
+        box.addView(body((ride ? "Fare: " : "Driver fee: ") + money(fare == null ? 0 : fare.intValue()) + " · " + state));
         String paymentStatus = walletPaymentMessage(job);
         if (!paymentStatus.isEmpty()) box.addView(body(paymentStatus));
         if (!ride) addShopperItemSection(box, job, !canAccept && uid != null
                 && uid.equals(job.getString("driverId")) && canEnterShopperTotal(state));
+        Long itemsTotal = job.getLong("itemsTotalSen");
+        if (ownerJob && !ride && itemsTotal != null && itemsTotal >= 0 && fare != null && fare >= 0)
+            box.addView(body("Total including items: " + money((int) Math.min(Integer.MAX_VALUE, fare + itemsTotal))));
         if (!canAccept && driverJob) {
             String next = null, action = null;
             if ("ACCEPTED".equals(state)) { action = "Start trip"; }
@@ -1871,9 +1891,16 @@ public final class MainActivity extends Activity {
         if (!canAccept && uid != null && uid.equals(job.getString("ownerId"))) {
             String assignedDriver = job.getString("driverId");
             if (assignedDriver != null && !assignedDriver.isEmpty()) {
+                if (!isCanceledBooking(state)) {
+                    Button driverProfile = secondary("View driver / shopper profile");
+                    driverProfile.setOnClickListener(v -> loadChatProfile(job.getId(), false, profile -> {
+                        if (driverProfile.isAttachedToWindow()) showChatProfile(profile, job);
+                    }));
+                    box.addView(driverProfile);
+                }
                 if ("COMPLETED".equals(state)) {
                     Button rate = secondary("Rate driver / shopper");
-                    rate.setOnClickListener(v -> showRating(job.getId())); box.addView(rate);
+                    rate.setOnClickListener(v -> showRating(job)); box.addView(rate);
                 }
                 Button report = secondary("Report driver / shopper");
                 report.setOnClickListener(v -> showReport(job.getId())); box.addView(report);
@@ -1915,10 +1942,15 @@ public final class MainActivity extends Activity {
                 }); });
         }
         if (!canAccept && !ride && "COMPLETED".equals(state) && (driverJob || ownerJob)) {
-            Button proof = secondary(driverJob ? "Upload delivery proof" : "Delivery proof");
-            proof.setOnClickListener(v -> showDeliveryProof(job.getId(), driverJob,
+            Button proof = secondary("View delivery proof");
+            proof.setOnClickListener(v -> showDeliveryProof(job.getId(), false,
                     driverJob ? () -> showJobs(2, job.getId()) : () -> showMyBookings(2)));
             box.addView(proof);
+            if (driverJob) {
+                Button submitProof = secondary("Submit delivery proof");
+                submitProof.setOnClickListener(v -> showDeliveryProof(job.getId(), true, () -> showJobs(2, job.getId())));
+                box.addView(submitProof);
+            }
         }
         return box;
     }
@@ -1947,13 +1979,35 @@ public final class MainActivity extends Activity {
         }).addOnFailureListener(error -> rating.setText("Rating unavailable"));
     }
 
-    private void showRating(String jobId) {
-        String[] stars = {"1 star", "2 stars", "3 stars", "4 stars", "5 stars"};
-        new android.app.AlertDialog.Builder(this).setTitle("Rate driver / shopper")
-                .setItems(stars, (dialog, index) -> cloud.feedback("rate", jobId, index + 1)
-                        .addOnSuccessListener(done -> toast("Rating saved."))
-                        .addOnFailureListener(error -> toast(operationError(error, "Could not save rating."))))
-                .setNegativeButton("Cancel", null).show();
+    private void showRating(com.google.firebase.firestore.DocumentSnapshot job) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(24), dp(16), dp(24), dp(8));
+        ImageView photo = new ImageView(this);
+        photo.setImageResource(android.R.drawable.ic_menu_myplaces); photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photo.setContentDescription("Driver profile photo");
+        form.addView(photo, new LinearLayout.LayoutParams(dp(80), dp(80)));
+        String name = job.getString("driverName");
+        TextView driver = heading(name == null || name.trim().isEmpty() ? "Driver / shopper" : name);
+        form.addView(driver);
+        android.widget.RatingBar stars = new android.widget.RatingBar(this);
+        stars.setNumStars(5); stars.setStepSize(1f); stars.setRating(0);
+        stars.setContentDescription("Choose one to five stars"); form.addView(stars);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle("Rate driver / shopper")
+                .setView(form).setNegativeButton("Cancel", null).setPositiveButton("Submit rating", null).create();
+        dialog.setOnShowListener(unused -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int rating = Math.round(stars.getRating());
+            if (rating < 1) { toast("Choose a star rating."); return; }
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            cloud.feedback("rate", job.getId(), rating).addOnSuccessListener(done -> { dialog.dismiss(); toast("Rating saved."); })
+                    .addOnFailureListener(error -> { dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(true); toast(operationError(error, "Could not save rating.")); });
+        }));
+        dialog.show();
+        loadChatProfile(job.getId(), false, profile -> {
+            if (!dialog.isShowing()) return;
+            android.graphics.Bitmap bitmap = decodeProfilePhoto(profile.optString("photo", ""));
+            if (bitmap != null) photo.setImageBitmap(bitmap);
+            String loadedName = profile.optString("name", ""); if (!loadedName.isEmpty()) driver.setText(loadedName);
+        });
     }
 
     private void showReport(String jobId) {
@@ -1987,12 +2041,19 @@ public final class MainActivity extends Activity {
                 if (bytes.size() > 500000) throw new IllegalArgumentException();
                 String encoded = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP);
                 runOnUiThread(() -> cloud.feedback("proof", jobId, encoded).addOnSuccessListener(done -> {
+                            pendingProofPhoto = null; pendingProofPhotoJob = null;
                             toast("Delivery proof uploaded.");
                             if (jobId.equals(visibleProofJob) && proofReturn != null)
                                 showDeliveryProof(jobId, true, proofReturn);
                         })
-                        .addOnFailureListener(error -> toast(operationError(error, "Could not upload proof."))));
-            } catch (Exception error) { runOnUiThread(() -> toast("Could not read image. Choose another photo.")); }
+                        .addOnFailureListener(error -> {
+                            toast(operationError(error, "Could not upload proof."));
+                            if (jobId.equals(visibleProofJob) && proofReturn != null) showDeliveryProof(jobId, true, proofReturn);
+                        }));
+            } catch (Exception error) { runOnUiThread(() -> {
+                toast("Could not read image. Choose another photo.");
+                if (jobId.equals(visibleProofJob) && proofReturn != null) showDeliveryProof(jobId, true, proofReturn);
+            }); }
         });
     }
 
@@ -2005,6 +2066,7 @@ public final class MainActivity extends Activity {
 
     private void showDeliveryProof(String jobId, boolean canUpload, Runnable returnAction) {
         clearListener();
+        if (!jobId.equals(pendingProofPhotoJob)) { pendingProofPhoto = null; pendingProofPhotoJob = null; }
         LinearLayout content = baseScreen();
         addTopBar(content, "Delivery proof", "Photo for this completed shopper job", returnAction);
         TextView status = body("Loading delivery proof...");
@@ -2016,14 +2078,23 @@ public final class MainActivity extends Activity {
         image.setContentDescription("Delivery proof photo");
         image.setVisibility(View.GONE);
         content.addView(image);
+        Button submit = null;
         if (canUpload) {
-            Button upload = primary("Upload delivery proof");
+            Button upload = secondary("Choose photo");
             upload.setOnClickListener(v -> chooseDeliveryProof(jobId));
             content.addView(upload);
+            submit = primary("Submit delivery proof");
+            submit.setEnabled(pendingProofPhoto != null);
+            submit.setOnClickListener(v -> { v.setEnabled(false); submitProof(jobId); });
+            content.addView(submit);
         }
         setContent(content, true, false);
         visibleProofJob = jobId;
         proofReturn = returnAction;
+        if (canUpload && pendingProofPhoto != null) {
+            image.setImageURI(pendingProofPhoto); image.setVisibility(View.VISIBLE);
+            status.setText("Photo ready to submit"); return;
+        }
         cloud.deliveryProof(jobId).addOnSuccessListener(doc -> {
             if (!jobId.equals(visibleProofJob)) return;
             String encoded = doc.getString("image");
@@ -2037,6 +2108,10 @@ public final class MainActivity extends Activity {
                 status.setText("Delivery photo");
             } catch (IllegalArgumentException error) { status.setText("Invalid delivery proof."); }
         }).addOnFailureListener(error -> status.setText("Could not load delivery proof."));
+    }
+
+    private void submitProof(String jobId) {
+        if (pendingProofPhoto != null) uploadDeliveryProof(jobId, pendingProofPhoto);
     }
 
     private void addShopperItemSection(LinearLayout card, com.google.firebase.firestore.DocumentSnapshot job, boolean assignedDriver) {
