@@ -49,6 +49,10 @@ public final class MainActivity extends Activity {
     private final CloudStore cloud = new CloudStore();
     private UpdateGate updateGate;
     private String profilePhoto = "";
+    private String driverSticker = "";
+    private String stickerOwner;
+    private TextView stickerStatus;
+    private ImageView stickerPreview;
     private String activeChatJob;
     private String pendingProofJob;
     private android.net.Uri pendingProofPhoto;
@@ -150,6 +154,7 @@ public final class MainActivity extends Activity {
     }
 
     private void clearAccountTracking() {
+        driverSticker = ""; stickerOwner = null; stickerStatus = null; stickerPreview = null;
         pendingTrackingJob = null;
         pendingTrackingResume = false;
         pendingProofJob = null;
@@ -725,6 +730,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 108) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) readStickerPhoto(data.getData());
+            return;
+        }
         if (requestCode == 107) {
             String jobId = pendingProofJob; pendingProofJob = null;
             if (resultCode == RESULT_OK && jobId != null && data != null && data.getData() != null) {
@@ -835,7 +844,7 @@ public final class MainActivity extends Activity {
             availability.setOnClickListener(v -> {
                 availability.setEnabled(false);
                 cloud.setOnline(!online).addOnSuccessListener(done -> showJobs(selectedTab, focusJobId))
-                        .addOnFailureListener(error -> { availability.setEnabled(true); toast("Complete your driver profile before going online."); });
+                        .addOnFailureListener(error -> { availability.setEnabled(true); toast("Complete your profile, licence and UiTM sticker before going online."); });
             });
         }, error -> { if (availability.isAttachedToWindow()) availability.setText("Could not load availability"); });
         addSpacer(content, 8);
@@ -1044,6 +1053,8 @@ public final class MainActivity extends Activity {
             catch (android.content.ActivityNotFoundException error) { toast("No photo picker available."); }
         });
         details.addView(choosePhoto);
+        Button documents = secondary("Driver licence and UiTM sticker");
+        documents.setOnClickListener(v -> showDriverDocuments()); details.addView(documents);
         Button save = primary("Save profile"); save.setEnabled(false); details.addView(save);
         content.addView(details); addSpacer(content, 12);
         cloud.getOnline(profile -> {
@@ -1094,6 +1105,96 @@ public final class MainActivity extends Activity {
         });
         content.addView(signOut);
         setContent(content, true);
+    }
+
+    private void showDriverDocuments() {
+        clearListener();
+        String uid = com.google.firebase.auth.FirebaseAuth.getInstance().getUid();
+        if (uid == null) return;
+        if (!uid.equals(stickerOwner)) { driverSticker = ""; stickerOwner = uid; }
+        LinearLayout content = baseScreen();
+        addTopBar(content, "Driver documents", "Required before going online", this::showProfile);
+        content.addView(body("Your licence details and sticker photo are private. They are not automatically verified."));
+        content.addView(label("DRIVING LICENCE NUMBER"));
+        EditText number = input("Licence number", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        number.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)}); content.addView(number);
+        content.addView(label("LICENCE EXPIRY DATE"));
+        Button expiry = secondary("Select expiry date"); content.addView(expiry);
+        final java.util.Calendar selected = java.util.Calendar.getInstance();
+        final boolean[] dateSet = {false};
+        expiry.setOnClickListener(v -> {
+            java.util.Calendar now = java.util.Calendar.getInstance();
+            new android.app.DatePickerDialog(this, (picker, year, month, day) -> {
+                selected.set(year, month, day, 23, 59, 59); selected.set(java.util.Calendar.MILLISECOND, 999);
+                dateSet[0] = true; expiry.setText(java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(selected.getTime()));
+            }, now.get(java.util.Calendar.YEAR), now.get(java.util.Calendar.MONTH), now.get(java.util.Calendar.DAY_OF_MONTH)).show();
+        });
+        content.addView(label("UITM VEHICLE STICKER"));
+        stickerPreview = new ImageView(this); stickerPreview.setContentDescription("Your UiTM sticker photo");
+        stickerPreview.setAdjustViewBounds(true); stickerPreview.setMaxHeight(dp(180));
+        stickerPreview.setScaleType(ImageView.ScaleType.FIT_CENTER); content.addView(stickerPreview);
+        stickerStatus = body("No sticker photo selected."); content.addView(stickerStatus);
+        Button choose = secondary("Choose sticker photo");
+        choose.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+            try { startActivityForResult(intent, 108); } catch (android.content.ActivityNotFoundException e) { toast("No image picker available."); }
+        }); content.addView(choose);
+        Button save = primary("Save driver documents"); save.setEnabled(false); content.addView(save);
+        setContent(content, true, false);
+        com.google.firebase.firestore.DocumentReference ref = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                .collection("users").document(uid).collection("private").document("driver");
+        ref.get(com.google.firebase.firestore.Source.SERVER).addOnSuccessListener(doc -> {
+            if (!save.isAttachedToWindow() || !uid.equals(com.google.firebase.auth.FirebaseAuth.getInstance().getUid())) return;
+            number.setText(doc.getString("licenseNumber"));
+            com.google.firebase.Timestamp timestamp = doc.getTimestamp("licenseExpiry");
+            if (timestamp != null) { selected.setTime(timestamp.toDate()); dateSet[0] = true; expiry.setText(java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(selected.getTime())); }
+            String stored = doc.getString("stickerPhoto");
+            if (driverSticker.isEmpty() && stored != null) driverSticker = stored;
+            if (!driverSticker.isEmpty()) {
+                try { byte[] image = android.util.Base64.decode(driverSticker, android.util.Base64.DEFAULT); stickerPreview.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(image, 0, image.length)); }
+                catch (IllegalArgumentException e) { stickerStatus.setText("Sticker photo could not be displayed."); }
+            }
+            stickerStatus.setText(driverSticker.isEmpty() ? "No sticker photo selected." : "Sticker photo added.");
+            save.setEnabled(true);
+        }).addOnFailureListener(e -> { if (save.isAttachedToWindow()) toast("Could not load driver documents. Check your connection."); });
+        save.setOnClickListener(v -> {
+            String value = number.getText().toString().trim();
+            if (value.isEmpty()) { number.setError("Enter your licence number."); return; }
+            if (!dateSet[0] || selected.getTimeInMillis() <= System.currentTimeMillis()) { toast("Choose a future licence expiry date."); return; }
+            if (driverSticker.isEmpty()) { toast("Choose a photo of your UiTM sticker."); return; }
+            java.util.Map<String,Object> data = new java.util.HashMap<>();
+            data.put("licenseNumber", value); data.put("licenseExpiry", new com.google.firebase.Timestamp(selected.getTime())); data.put("stickerPhoto", driverSticker);
+            save.setEnabled(false);
+            ref.set(data).addOnSuccessListener(done -> { save.setEnabled(true); toast("Driver documents saved."); })
+                    .addOnFailureListener(e -> { save.setEnabled(true); toast("Could not save driver documents."); });
+        });
+    }
+
+    private void readStickerPhoto(android.net.Uri uri) {
+        String uid = com.google.firebase.auth.FirebaseAuth.getInstance().getUid();
+        if (uid == null) return;
+        chatWorker.execute(() -> {
+            try {
+                android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options(); bounds.inJustDecodeBounds = true;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) { android.graphics.BitmapFactory.decodeStream(in, null, bounds); }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IllegalArgumentException();
+                android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options(); options.inSampleSize = 1;
+                while (bounds.outWidth / options.inSampleSize > 800 || bounds.outHeight / options.inSampleSize > 800) options.inSampleSize *= 2;
+                android.graphics.Bitmap bitmap;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) { bitmap = android.graphics.BitmapFactory.decodeStream(in, null, options); }
+                if (bitmap == null) throw new IllegalArgumentException();
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                for (int quality = 80; quality >= 30; quality -= 10) { bytes.reset(); bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, bytes); if (bytes.size() <= 280000) break; }
+                if (bytes.size() > 280000) throw new IllegalArgumentException();
+                String encoded = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP);
+                runOnUiThread(() -> {
+                    if (!uid.equals(com.google.firebase.auth.FirebaseAuth.getInstance().getUid())) return;
+                    driverSticker = encoded; stickerOwner = uid;
+                    if (stickerStatus != null && stickerStatus.isAttachedToWindow()) stickerStatus.setText("Sticker photo selected. Save your documents.");
+                    if (stickerPreview != null && stickerPreview.isAttachedToWindow()) stickerPreview.setImageBitmap(bitmap);
+                });
+            } catch (Exception e) { runOnUiThread(() -> toast("Could not read sticker photo. Choose another image.")); }
+        });
     }
 
     private void setSelection(Spinner spinner, String value) {

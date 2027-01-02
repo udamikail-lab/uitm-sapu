@@ -187,8 +187,14 @@ async function acceptJob(uid, body) {
   await db.runTransaction(async tx => {
     const job = await tx.get(jobRef);
     const driver = await tx.get(driverRef);
+    const documents = await tx.get(driverRef.collection('private').doc('driver'));
     if (!job.exists || job.get('status') !== 'OPEN' || uid === job.get('ownerId')) fail(409, 'Job unavailable.');
     if (driver.get('online') !== true) fail(403, 'Turn on Available for jobs first.');
+    const expiry = documents.get('licenseExpiry');
+    if (!documents.exists || typeof documents.get('licenseNumber') !== 'string' || !documents.get('licenseNumber').trim()
+        || typeof documents.get('stickerPhoto') !== 'string' || !documents.get('stickerPhoto')
+        || !expiry || typeof expiry.toMillis !== 'function' || expiry.toMillis() <= Date.now())
+      fail(403, 'Add a valid driving licence and UiTM sticker photo in Profile.');
     for (const key of ['campus', 'faculty', 'vehicle', 'plate', 'photo']) {
       if (typeof driver.get(key) !== 'string' || !driver.get(key).trim()) fail(403, 'Complete your driver profile first.');
     }

@@ -44,11 +44,25 @@ function fixture(initial) {
       : name === '@google-cloud/functions-framework' ? {http() {}, cloudEvent() {}} : localRequire(name)
   };
   const source = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
-  vm.runInNewContext(source + '\n;globalThis.hooks = {jobFeedback, saveProof, changeStatus, withdraw};', context);
+  vm.runInNewContext(source + '\n;globalThis.hooks = {jobFeedback, saveProof, changeStatus, withdraw, acceptJob};', context);
   return {docs, ...context.hooks};
 }
 
 const shopper = {ownerId: 'customer', driverId: 'driver', type: 'shopper', status: 'COMPLETED'};
+
+test('job acceptance requires a private licence and sticker with unexpired licence', async () => {
+  const initial = {
+    'jobs/j': {status: 'OPEN', ownerId: 'customer', ownerCampus: 'Tapah', type: 'ride', fare: 500},
+    'users/driver': {online: true, campus: 'Tapah', faculty: 'Computing', vehicle: 'Car', plate: 'ABC', photo: 'photo'}
+  };
+  const f = fixture(initial);
+  await assert.rejects(f.acceptJob('driver', {jobId: 'j'}), e => e.httpStatus === 403);
+  f.docs.set('users/driver/private/driver', {licenseNumber: 'L1', stickerPhoto: 'image', licenseExpiry: {toMillis: () => Date.now() - 1000}});
+  await assert.rejects(f.acceptJob('driver', {jobId: 'j'}), e => e.httpStatus === 403);
+  f.docs.set('users/driver/private/driver', {licenseNumber: 'L1', stickerPhoto: 'image', licenseExpiry: {toMillis: () => Date.now() + 60000}});
+  await f.acceptJob('driver', {jobId: 'j'});
+  assert.equal(f.docs.get('jobs/j').driverId, 'driver');
+});
 
 test('withdraw deducts only the selected balance and records activity', async () => {
   const f = fixture({'wallets/u': {balanceSen: 800, earningsSen: 1000, heldSen: 200}});

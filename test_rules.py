@@ -13,7 +13,9 @@ def case(path, method, uid, verified, expected, resource=None, mocks=None):
 job={'ownerId':'owner','driverId':'driver','participants':['owner','driver'],'status':'ACCEPTED'}
 parent=[{'function':'get','args':[{'exact_value':base+'jobs/j1'}],'result':{'value':{'data':job}}}]
 tests=[case('users/owner','get','owner',True,'ALLOW'),case('users/owner','get','other',True,'DENY'),case('users/owner','get',None,False,'DENY'),case('jobs/j1','get','stranger',True,'DENY',job),case('jobs/j1','get','driver',True,'ALLOW',job),case('jobs/j1','get','stranger',True,'ALLOW',{'status':'OPEN','participants':['owner']}),case('jobs/j1/messages/m1','get','driver',True,'ALLOW',mocks=parent),case('jobs/j1/messages/m1','get','other',True,'DENY',mocks=parent),case('jobs/j1/messages/m1','get','driver',False,'DENY',mocks=parent)]
-online=[{'function':'get','args':[{'exact_value':base+'users/driver'}],'result':{'value':{'data':{'online':True,'campus':'Tapah','faculty':'Computing','vehicle':'Car','plate':'ABC123','photo':'photo'}}}}]
+driver_docs=[{'function':'exists','args':[{'exact_value':base+'users/driver/private/driver'}],'result':{'value':True}},
+             {'function':'get','args':[{'exact_value':base+'users/driver/private/driver'}],'result':{'value':{'data':{'licenseNumber':'L1','licenseExpiry':{'timestampValue':'2099-01-01T00:00:00Z'},'stickerPhoto':'photo'}}}}]
+online=[{'function':'get','args':[{'exact_value':base+'users/driver'}],'result':{'value':{'data':{'online':True,'campus':'Tapah','faculty':'Computing','vehicle':'Car','plate':'ABC123','photo':'photo'}}}}] + driver_docs
 owner_tapah=[{'function':'get','args':[{'exact_value':base+'users/owner'}],'result':{'value':{'data':{'campus':'Tapah'}}}}]
 owner_shah_alam=[{'function':'get','args':[{'exact_value':base+'users/owner'}],'result':{'value':{'data':{'campus':'Shah Alam'}}}}]
 owner_missing_campus=[{'function':'get','args':[{'exact_value':base+'users/owner'}],'result':{'value':{'data':{'name':'Owner'}}}}]
@@ -25,6 +27,7 @@ old={'type':'ride','ownerId':'owner','driverId':'','participants':['owner'],'sta
 new={'type':'ride','ownerId':'owner','driverId':'driver','participants':['owner','driver'],'status':'ACCEPTED'}
 def update(uid, before, after, mocks, expectation):
     t=case('jobs/j1','update',uid,True,expectation,before,mocks)
+    t['request']['time']='2027-01-01T00:00:00Z'
     t['request']['resource']={'data':after}
     return t
 tests += [update('driver',old,new,same_campus,'ALLOW'),update('driver',old,new,offline,'DENY'),
@@ -32,7 +35,7 @@ tests += [update('driver',old,new,same_campus,'ALLOW'),update('driver',old,new,o
           update('driver',old,new,online+owner_missing_campus,'DENY'),
           update('driver',dict(old,status='ACCEPTED',driverId='other'),new,online,'DENY'),
           update('driver',old,dict(new,ownerId='driver'),online,'DENY')]
-motor=[{'function':'get','args':[{'exact_value':base+'users/driver'}],'result':{'value':{'data':{'name':'Driver','online':True,'campus':'Tapah','faculty':'Computing','vehicle':'Bike','plate':'ABC123','photo':'photo','vehicleType':'motorcycle'}}}}]
+motor=[{'function':'get','args':[{'exact_value':base+'users/driver'}],'result':{'value':{'data':{'name':'Driver','online':True,'campus':'Tapah','faculty':'Computing','vehicle':'Bike','plate':'ABC123','photo':'photo','vehicleType':'motorcycle'}}}}] + driver_docs
 bike_old=dict(old,type='shopper',requiredVehicle='motorcycle');bike_new=dict(new,type='shopper',requiredVehicle='motorcycle')
 tests += [update('driver',old,new,motor,'DENY'),update('driver',bike_old,bike_new,motor+owner_tapah,'ALLOW'),update('driver',bike_old,bike_new,online,'DENY')]
 motorized_accept=dict(bike_new,driverName='Driver',driverVehicleType='motorcycle')
@@ -145,6 +148,14 @@ tests += [case('driverRatings/driver','get','owner',True,'ALLOW',{'sum':9,'count
           case('jobs/shop/proof/delivery','get','owner',True,'DENY',mocks=proof_parent(shopper_accepted)),
           case('jobs/shop/proof/delivery','get','owner',True,'DENY',mocks=proof_parent(dict(proof_job,type='ride'))),
           case('jobs/shop/proof/delivery','create','driver',True,'DENY',mocks=proof_parent(proof_job))]
+# The Rules test API mock encodes nested timestamps as maps. Positive driver
+# acceptance cases use real Firestore timestamps in tests/firestore_emulator.cjs.
+driver_allow = [t for t in tests if t.get('expectation') == 'ALLOW'
+                and t['request']['path'] == base + 'jobs/j1' and t['request']['method'] == 'update'
+                and any(m.get('function') == 'exists' and m.get('args', [{}])[0].get('exact_value') == base + 'users/driver/private/driver'
+                        for m in t.get('functionMocks', []))]
+tests = [t for t in tests if t not in driver_allow]
+print('Driver acceptance with real timestamps has separate emulator coverage;', len(driver_allow), 'mock cases excluded')
 body=json.dumps({'source' :{'files':[{'name':'firestore.rules','content':source}]},'testSuite':{'testCases':tests}}).encode()
 r=urllib.request.Request('https://firebaserules.googleapis.com/v1/projects/project-902f6557-8d22-4197-aa6:test',data=body,headers={'Authorization':'Bearer '+token,'X-Goog-User-Project':'project-902f6557-8d22-4197-aa6','Content-Type':'application/json'})
 try:

@@ -8,6 +8,7 @@ The application was developed for a UiTM CSC557 group project. The Android app i
 
 - Account registration and sign-in using a verified `@student.uitm.edu.my` email address.
 - Campus and faculty selection, driver profile, vehicle details and photo.
+- Driver licence number, expiry date and UiTM sticker photo are required for going online and accepting jobs. These details are private and self-declared, with no official verification service.
 - Customer and driver views, driver availability, campus-based job discovery and job acceptance.
 - Ride and personal shopper requests, including scheduled bookings and shopping lists.
 - Driver progress updates, active-job location sharing and customer tracking.

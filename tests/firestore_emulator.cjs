@@ -1,5 +1,5 @@
 const path = require('path');
-const lib = path.join(process.env.TEMP, 'sapu-firebase-test', 'node_modules');
+const lib = process.env.SAPU_TEST_MODULES || path.join(process.env.TEMP, 'sapu-firebase-test', 'node_modules');
 const {initializeTestEnvironment, assertSucceeds, assertFails} = require(path.join(lib, '@firebase/rules-unit-testing'));
 const {doc, getDoc, setDoc, updateDoc, writeBatch, serverTimestamp, GeoPoint} = require(path.join(lib, 'firebase/firestore'));
 const fs = require('fs');
@@ -8,11 +8,24 @@ async function main() {
   const auth = uid => env.authenticatedContext(uid, {email:uid+'@student.uitm.edu.my', email_verified:true}).firestore();
   const owner=auth('customer'), driver=auth('driver'), stranger=auth('stranger');
   try {
+    await env.clearFirestore();
     await env.withSecurityRulesDisabled(async c => {
       await setDoc(doc(c.firestore(),'users/driver'),{name:'Driver',role:'Student',online:true,campus:'Tapah',faculty:'Computing',vehicle:'Car',plate:'T1',photo:'photo'});
+      await setDoc(doc(c.firestore(),'users/driver/private/driver'),{licenseNumber:'L1',licenseExpiry:new Date('2099-01-01T00:00:00Z'),stickerPhoto:'photo'});
       await setDoc(doc(c.firestore(),'users/customer'),{name:'Customer',role:'Student',campus:'Tapah'});
       await setDoc(doc(c.firestore(),'users/racer'),{name:'Racer',role:'Student',campus:'Tapah'});
     });
+    await assertSucceeds(getDoc(doc(driver,'users/driver/private/driver')));
+    await assertFails(getDoc(doc(stranger,'users/driver/private/driver')));
+    await assertFails(setDoc(doc(stranger,'users/driver/private/driver'),{licenseNumber:'x',licenseExpiry:new Date('2099-01-01T00:00:00Z'),stickerPhoto:'x'}));
+    const applicant=auth('applicant');
+    await env.withSecurityRulesDisabled(async c => setDoc(doc(c.firestore(),'users/applicant'),{name:'Applicant',role:'Student',online:false,campus:'Tapah',faculty:'Computing',vehicle:'Car',plate:'A1',photo:'photo'}));
+    await assertFails(updateDoc(doc(applicant,'users/applicant'),{online:true}));
+    await assertSucceeds(setDoc(doc(applicant,'users/applicant/private/driver'),{licenseNumber:'L1',licenseExpiry:new Date('2020-01-01T00:00:00Z'),stickerPhoto:'photo'}));
+    await assertFails(updateDoc(doc(applicant,'users/applicant'),{online:true}));
+    await assertSucceeds(setDoc(doc(applicant,'users/applicant/private/driver'),{licenseNumber:'L1',licenseExpiry:new Date('2099-01-01T00:00:00Z'),stickerPhoto:'photo'}));
+    await assertSucceeds(updateDoc(doc(applicant,'users/applicant'),{online:true}));
+    console.log('Private documents and expiry checks passed');
     const create = (id, campus='Tapah') => {
       const b=writeBatch(owner);
       const job={type:'ride',ownerId:'customer',ownerName:'Customer',pickup:'A',destination:'B',item:'',quantity:0,passengers:1,fare:500,status:'OPEN',driverId:'',participants:['customer'],createdAt:serverTimestamp()};
@@ -22,6 +35,9 @@ async function main() {
     };
     await assertFails(create('wrong-campus','Shah Alam'));
     await assertSucceeds(create('one')); await assertFails(create('two'));
+    await env.withSecurityRulesDisabled(async c => setDoc(doc(c.firestore(),'users/driver/private/driver'),{licenseNumber:'L1',licenseExpiry:new Date('2020-01-01T00:00:00Z'),stickerPhoto:'photo'}));
+    await assertFails(updateDoc(doc(driver,'jobs/one'),{status:'ACCEPTED',driverId:'driver',driverName:'Driver',driverVehicleType:'car',participants:['customer','driver']}));
+    await env.withSecurityRulesDisabled(async c => setDoc(doc(c.firestore(),'users/driver/private/driver'),{licenseNumber:'L1',licenseExpiry:new Date('2099-01-01T00:00:00Z'),stickerPhoto:'photo'}));
     await assertSucceeds(updateDoc(doc(driver,'jobs/one'),{status:'ACCEPTED',driverId:'driver',driverName:'Driver',driverVehicleType:'car',participants:['customer','driver']}));
     await assertFails(updateDoc(doc(owner,'jobs/one'),{status:'EN_ROUTE'}));
     await assertSucceeds(updateDoc(doc(driver,'jobs/one'),{status:'EN_ROUTE'}));

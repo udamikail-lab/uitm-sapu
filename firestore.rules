@@ -17,7 +17,14 @@ service cloud.firestore {
         && driver.faculty is string && driver.faculty.size() > 0
         && driver.vehicle is string && driver.vehicle.size() > 0
         && driver.plate is string && driver.plate.size() > 0
-        && driver.photo is string && driver.photo.size() > 0;
+        && driver.photo is string && driver.photo.size() > 0 && validDriverDocuments(request.auth.uid);
+    }
+    function validDriverDocuments(uid) {
+      let path = /databases/$(database)/documents/users/$(uid)/private/driver;
+      let doc = get(path).data;
+      return exists(path) && doc.licenseNumber is string && doc.licenseNumber.size() > 0
+        && doc.licenseExpiry is timestamp && doc.licenseExpiry > request.time
+        && doc.stickerPhoto is string && doc.stickerPhoto.size() > 0;
     }
     function sameCampus(job) {
       let driver = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
@@ -54,8 +61,18 @@ service cloud.firestore {
              request.resource.data.faculty is string && request.resource.data.faculty.size() > 0 &&
              request.resource.data.vehicle is string && request.resource.data.vehicle.size() > 0 &&
              request.resource.data.plate is string && request.resource.data.plate.size() > 0 &&
-             request.resource.data.photo is string && request.resource.data.photo.size() > 0));
+             request.resource.data.photo is string && request.resource.data.photo.size() > 0 &&
+             ((resource != null && resource.data.get('online', false) == true) || validDriverDocuments(uid))));
       allow delete: if false;
+      match /private/driver {
+        allow read: if me(uid);
+        allow create, update: if me(uid)
+          && request.resource.data.keys().hasOnly(['licenseNumber', 'licenseExpiry', 'stickerPhoto'])
+          && request.resource.data.licenseNumber is string && request.resource.data.licenseNumber.size() > 0 && request.resource.data.licenseNumber.size() <= 80
+          && request.resource.data.licenseExpiry is timestamp
+          && request.resource.data.stickerPhoto is string && request.resource.data.stickerPhoto.size() > 0 && request.resource.data.stickerPhoto.size() <= 400000;
+        allow delete: if false;
+      }
       match /devices/{deviceId} {
         allow read, delete: if me(uid);
         allow create, update: if me(uid)

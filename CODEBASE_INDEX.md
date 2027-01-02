@@ -11,6 +11,7 @@ The detailed Android source catalogue is in `.codex/context/android-app.md`. It 
 | Notifications | `SapuMessagingService.java`, `functions/index.js` | `onMessageReceived()`, `notify()`, `messageCreated()` |
 | Wallet and feedback | `functions/index.js`, `functions/accounting.js`, `MainActivity.java`, `CloudStore.java` | `walletApi`, `withdraw()`, `showWithdrawDialog()`, `changeStatus()`, `saveProof()` |
 | Campus and faculty choices | `app/src/main/java/com/uitmsapu/app/UiTMCatalog.java`, `tools/build_uitm_catalog.py` | `facultiesFor()` |
+| Private driver licence and sticker | `MainActivity.java`, `firestore.rules`, `functions/index.js` | `showDriverDocuments()`, `readStickerPhoto()`, `validDriverDocuments()`, `acceptJob()` |
 | Firebase authorization | `firestore.rules`, `storage.rules` | Firestore and Storage match blocks |
 | Updates and release | `UpdateGate.java`, `publish-update.ps1`, `publish-test-apk.py` | `check()`, release scripts |
 | Tests | `functions/*.test.js`, `tests/`, `test_*.py` | `npm test`, individual helpers |
