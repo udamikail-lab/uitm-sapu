@@ -36,6 +36,8 @@ public final class MainActivity extends Activity {
     private static final int CARD = Color.WHITE;
     private static final int LINE = Color.rgb(221, 227, 230);
     private static final int PURPLE = Color.rgb(94, 32, 126);
+    private static final int CUSTOMER_PAPER = Color.rgb(250, 244, 253);
+    private static final int DRIVER_PAPER = Color.rgb(239, 241, 250);
     private static final long CHAT_MENU_RETENTION_MS = 2L * 60 * 60 * 1000;
 
     private boolean accountReady;
@@ -564,6 +566,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showMyBookings(int selectedTab) {
+        driverMode = false;
         clearListener();
         LinearLayout content = baseScreen();
         addTopBar(content, "My Booking", "Manage active and past bookings");
@@ -956,7 +959,7 @@ public final class MainActivity extends Activity {
 
     private void styleDriverJobsTab(Button tab, boolean selected) {
         GradientDrawable background = new GradientDrawable();
-        background.setColor(selected ? PURPLE : CARD);
+        background.setColor(selected ? (driverMode ? INK : PURPLE) : CARD);
         background.setCornerRadius(0);
         if (!selected) background.setStroke(dp(1), LINE);
         tab.setBackground(background);
@@ -1377,7 +1380,7 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
-        screen.setBackgroundColor(PAPER);
+        screen.setBackgroundColor(customerConversation ? CUSTOMER_PAPER : DRIVER_PAPER);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
@@ -1681,6 +1684,8 @@ public final class MainActivity extends Activity {
 
     private void showChatProfile(org.json.JSONObject profile, com.google.firebase.firestore.DocumentSnapshot job) {
         LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(20), dp(16), dp(20), dp(8));
+        String profileViewer = com.google.firebase.auth.FirebaseAuth.getInstance().getUid();
+        content.setBackgroundColor(profileViewer != null && profileViewer.equals(job.getString("driverId")) ? DRIVER_PAPER : CUSTOMER_PAPER);
         android.graphics.Bitmap bitmap = decodeProfilePhoto(profile.optString("photo", ""));
         ImageView image = new ImageView(this);
         image.setBackgroundColor(Color.rgb(236, 226, 245));
@@ -1989,13 +1994,25 @@ public final class MainActivity extends Activity {
         String name = job.getString("driverName");
         TextView driver = heading(name == null || name.trim().isEmpty() ? "Driver / shopper" : name);
         form.addView(driver);
-        android.widget.RatingBar stars = new android.widget.RatingBar(this);
-        stars.setNumStars(5); stars.setStepSize(1f); stars.setRating(0);
-        stars.setContentDescription("Choose one to five stars"); form.addView(stars);
+        final int[] selectedStars = {0};
+        LinearLayout starRow = new LinearLayout(this); starRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView[] stars = new TextView[5];
+        for (int i = 0; i < stars.length; i++) {
+            final int rating = i + 1;
+            TextView star = textStyled("★", 30, MUTED, true);
+            star.setGravity(Gravity.CENTER); star.setMinHeight(dp(48));
+            star.setClickable(true); star.setFocusable(true); star.setContentDescription(rating + (rating == 1 ? " star" : " stars"));
+            star.setOnClickListener(v -> {
+                selectedStars[0] = rating;
+                for (int j = 0; j < stars.length; j++) stars[j].setTextColor(j < rating ? GOLD : MUTED);
+            });
+            stars[i] = star; starRow.addView(star, new LinearLayout.LayoutParams(0, dp(48), 1));
+        }
+        form.addView(starRow);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle("Rate driver / shopper")
                 .setView(form).setNegativeButton("Cancel", null).setPositiveButton("Submit rating", null).create();
         dialog.setOnShowListener(unused -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            int rating = Math.round(stars.getRating());
+            int rating = selectedStars[0];
             if (rating < 1) { toast("Choose a star rating."); return; }
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);
             cloud.feedback("rate", job.getId(), rating).addOnSuccessListener(done -> { dialog.dismiss(); toast("Rating saved."); })
@@ -2011,15 +2028,39 @@ public final class MainActivity extends Activity {
     }
 
     private void showReport(String jobId) {
-        EditText reason = input("Describe the problem", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        reason.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});
-        new android.app.AlertDialog.Builder(this).setTitle("Report driver / shopper").setView(reason)
-                .setPositiveButton("Submit report", (dialog, which) -> {
-                    String value = reason.getText().toString().trim();
-                    if (value.isEmpty()) { toast("Enter a reason."); return; }
-                    cloud.feedback("report", jobId, value).addOnSuccessListener(done -> toast("Report submitted."))
-                            .addOnFailureListener(error -> toast(operationError(error, "Could not submit report.")));
-                }).setNegativeButton("Cancel", null).show();
+        LinearLayout form = new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), 0);
+        form.addView(label("DESCRIBE THE PROBLEM"));
+        EditText reason = input("Describe the issue in detail", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        reason.setSingleLine(false); reason.setGravity(Gravity.TOP | Gravity.START); reason.setPadding(dp(12), dp(12), dp(12), dp(12));
+        reason.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(500)});
+        form.addView(reason); reason.getLayoutParams().height = dp(120);
+        TextView counter = body("0 / 500"); counter.setGravity(Gravity.END); form.addView(counter);
+        reason.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { counter.setText(s.length() + " / 500"); }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+        String[][] suggestions = {{"Late delivery", "Unprofessional behavior"}, {"Wrong items", "Other"}};
+        for (String[] row : suggestions) {
+            LinearLayout options = new LinearLayout(this); options.setOrientation(LinearLayout.HORIZONTAL);
+            for (String suggestion : row) {
+                Button option = secondary(suggestion); option.setTextSize(12);
+                option.setOnClickListener(v -> { if (!"Other".equals(suggestion)) reason.setText(suggestion + ": "); reason.requestFocus(); reason.setSelection(reason.length()); });
+                options.addView(option, new LinearLayout.LayoutParams(0, dp(48), 1));
+            }
+            form.addView(options);
+        }
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle("Report driver / shopper").setView(form)
+                .setPositiveButton("Submit report", null).setNegativeButton("Cancel", null).create();
+        dialog.setOnShowListener(unused -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String value = reason.getText().toString().trim();
+            if (value.isEmpty()) { reason.setError("Describe the problem."); return; }
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            cloud.feedback("report", jobId, value).addOnSuccessListener(done -> { dialog.dismiss(); toast("Report submitted."); })
+                    .addOnFailureListener(error -> { dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(true); toast(operationError(error, "Could not submit report.")); });
+        }));
+        dialog.show();
     }
 
     private void uploadDeliveryProof(String jobId, android.net.Uri uri) {
@@ -2267,7 +2308,7 @@ public final class MainActivity extends Activity {
     private LinearLayout baseScreen() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(PAPER);
+        root.setBackgroundColor(!isAccountReady() ? PAPER : driverMode ? DRIVER_PAPER : CUSTOMER_PAPER);
         root.setPadding(dp(20), dp(20), dp(20), dp(10));
         applyTopSystemInset(root, dp(20), dp(20), dp(20), dp(10));
         return root;
@@ -2292,7 +2333,7 @@ public final class MainActivity extends Activity {
         visibleProofJob = null;
         proofReturn = null;
         activeChatJob = null;
-        getWindow().setStatusBarColor(PAPER);
+        getWindow().setStatusBarColor(!isAccountReady() ? PAPER : driverMode ? DRIVER_PAPER : CUSTOMER_PAPER);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -2310,7 +2351,7 @@ public final class MainActivity extends Activity {
             chat.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             chat.setContentDescription("Open messages");
             GradientDrawable background = new GradientDrawable();
-            background.setColor(PURPLE);
+            background.setColor(driverMode ? INK : PURPLE);
             background.setCornerRadius(dp(4));
             chat.setBackground(background);
             chat.setElevation(dp(6));

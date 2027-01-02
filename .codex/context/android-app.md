@@ -1,5 +1,8 @@
 # Native Android Source Catalogue
 
+### Role colours, rating and report dialog
+`baseScreen()` and `setContent()` use customer purple-tinted and driver navy-tinted backgrounds and status bars according to `driverMode`, preserving the UiTM palette. `styleDriverJobsTab()` and the floating chat launcher use the active role accent. `showMyBookings()` selects the customer role. `showConversation()` colours the chat background from the actual job ownership. `showRating()` uses exactly five equal-width accessible star controls and submits an explicit 1–5 selection. `showReport()` offers a 500-character multiline field, counter and suggested reasons, and keeps the dialog open on invalid input or failure. Backend report authorization remains in `functions/index.js jobFeedback()`.
+
 ### Booking and shopper presentation
 `MainActivity.serviceTile()` shows a car or cart icon, and the home history button says Booking history. `cloudWorkCard()` shows the other participant, separate fee and shopper item total, and a customer-only profile action for assigned non-cancelled jobs. `loadChatProfile(jobId, requireChat, callback)` reuses the authenticated profile endpoint for booking/profile and rating dialogs. `showRating(job)` shows the driver photo and a selectable `RatingBar` with explicit submission. Completed shopper jobs expose separate proof-view and proof-submit actions. `chooseDeliveryProof()` selects a local preview, `submitProof()` sends it through `uploadDeliveryProof()`, and `showDeliveryProof()` displays saved or pending photos. Storage and server-side authorization are unchanged.
 
